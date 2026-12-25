@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-title" content="حساباتي">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=Lato:wght@400;700&family=Anek+Latin:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=Lato:wght@400;700&family=Anek+Latin:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: phone-first single column (max 560px), sticky top bar, bottom tab bar, floating + button, bottom-sheet forms.
    Deliberately dark: a private-banking look where red = owed, green = held, gold = gold. */
@@ -48,7 +48,7 @@ button { cursor: pointer; }
 svg { flex: none; }
 h1, h2, h3, h4, .brand, .app-name, .prov-t b, .plan-t b, .hello, .monthnav b, .tile span, .kv span, .trio span { font-family: var(--font-head); }
 h1, h2, h3, h4 { font-weight: 700; }
-.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: .01em; direction: ltr; unicode-bidi: isolate; }
 .red { color: var(--red); } .green { color: var(--green); } .gold { color: var(--gold); }
 .muted { color: var(--muted); } .small { font-size: .84rem; }
 .wrap { width: 100%; max-width: 560px; margin-inline: auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
@@ -294,6 +294,27 @@ h4.sec { font-size: .95rem; }
 .nextm b { font-size: 1.35rem; color: var(--red); grid-row: span 2; }
 .nextm small.muted { font-size: .78rem; }
 
+/* Simple cards */
+.f-number input { direction: ltr; text-align: right; } html[dir=ltr] .f-number input { text-align: left; } .chips [data-split] { direction: ltr; }
+.owed { display: grid; justify-items: center; gap: 2px; text-align: center; }
+.owed > span { color: var(--muted); } .owed > b { font-size: 2.6rem; line-height: 1.15; }
+.mboxes { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; width: 100%; margin-top: 8px; }
+.mbox { display: grid; justify-items: center; background: var(--surface-2); border: 0; border-radius: 14px; padding: 9px 4px; }
+.plan .mbox { background: var(--surface); }
+.mbox span { color: var(--muted); font-size: .82rem; } .mbox b { font-size: 1.2rem; }
+.mline { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: .9rem; }
+.acts { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 10px; }
+.acts .mini { min-height: 44px; font-size: .92rem; } .mini.ed { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+.prov div.prov-h { justify-content: space-between; } .prov-h > b { font-size: 1.35rem; }
+.prov-n, .row-btn { border: 0; background: none; padding: 6px 0; font-weight: 700; text-align: start; min-height: 40px; }
+.row-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+.link.add { min-height: 40px; }
+.plainl { list-style: none; margin: 0; padding: 0; } .plainl > li + li { border-top: 1px solid var(--line); }
+.plainl > li:not(:has(.row-btn)) { display: flex; align-items: center; gap: 12px; min-height: 46px; } .plainl > li > :first-child { flex: 1; }
+.plainl .sub { list-style: none; margin: 0 0 8px; padding: 8px 12px; background: var(--surface-2); border-radius: 12px; } .sub li { display: flex; justify-content: space-between; gap: 10px; font-size: .88rem; }
+.person .bar { margin-top: 8px; }
+.agenda li > b.num { font-size: 1.08rem; } .agenda .mini { min-height: 40px; }
+
 /* Advisor */
 .adv { display: grid; gap: 10px; }
 .adv .row-head { margin-bottom: 0; }
@@ -450,10 +471,18 @@ var Fin = (function () {
 
   /* ---------- جدول الأقساط (اللي عليا + المستحق ليا) ---------- */
   // item: { total, monthly, first: 'YYYY-MM-DD' (ميعاد أول قسط), before: مدفوع قبل التسجيل }, paid: مدفوع من التطبيق
+  // item.amounts: مبلغ كل شهر لو مختلف (زي تابي). لو الإجمالي أكبر من الشهور المكتوبة، الباقي بيتوزع تقديري بآخر مبلغ مكتوب (بعد known)
+  function amountsOf(item) {
+    if (!Array.isArray(item.amounts) || !item.amounts.length) return null;
+    var out = item.amounts.map(function (x) { return round2(Number(x) || 0); }), known = out.length;
+    var sum = round2(out.reduce(function (s, x) { return s + x; }, 0)), total = Math.max(Number(item.total) || 0, sum), rest = round2(total - sum);
+    var step = out.filter(function (x) { return x > 0; }).pop() || rest;
+    while (rest > EPS) { var x = out.length >= 59 ? rest : Math.min(step, rest); out.push(round2(x)); rest = round2(rest - x); }
+    return { list: out, known: known, total: total };
+  }
   function schedule(item, paidInApp, today) {
-    // item.amounts: اختياري — مصفوفة بمبلغ كل قسط لو القسط مختلف كل شهر (مثلاً تابي)، بدل ما يكون رقم ثابت
-    var amounts = Array.isArray(item.amounts) && item.amounts.length ? item.amounts.map(function (x) { return round2(Number(x) || 0); }) : null;
-    var total = amounts ? round2(amounts.reduce(function (s, x) { return s + x; }, 0)) : (Number(item.total) || 0);
+    var av = amountsOf(item), amounts = av && av.list;
+    var total = av ? av.total : (Number(item.total) || 0);
     var monthly = Number(item.monthly) || 0;
     if (!amounts && monthly <= 0) monthly = total;
     var first = parse(item.first) || today;
@@ -500,44 +529,57 @@ var Fin = (function () {
     return round2(list(db.tx).filter(function (t) { return t.type === 'recv' && t.receivableId === rid; })
       .reduce(function (s, t) { return s + (Number(t.amount) || 0); }, 0));
   }
-  function revolving(db, providerId) {
+  function revRaw(db, providerId) {
     var b = 0;
     list(db.tx).forEach(function (t) {
       if (t.type === 'expense' && t.providerId === providerId && !t.accountId) b += Number(t.amount) || 0;
       if (t.type === 'cardPay' && t.providerId === providerId) b -= Number(t.amount) || 0;
     });
-    return Math.max(0, round2(b));
+    return round2(b);
+  }
+  // revBase: مشتريات قديمة اتحسبت خلاص جوه الإجمالي اللي اتكتب بالإيد
+  function revolving(db, providerId) {
+    return Math.max(0, round2(revRaw(db, providerId) - (Number((db.providers[providerId] || {}).revBase) || 0)));
   }
 
+  // فلوس الناس (kind: others) مش بتتحسب هنا خالص؛ مكانها «بطاقتي»
+  function isOthers(x) { return !!x && x.kind === 'others'; }
   function debts(db, todayStr) {
     var today = todayDate(todayStr);
     var providers = list(db.providers).filter(function (p) { return !p.archived; }).sort(byOrder).map(function (p) {
-      var plans = list(db.plans).filter(function (x) { return x.providerId === p.id && !x.archived; })
+      var plans = list(db.plans).filter(function (x) { return x.providerId === p.id && !x.archived && !isOthers(x); })
         .map(function (x) { return { plan: x, s: schedule(x, planPaid(db, x.id), today) }; })
         .sort(function (a, b) { return (a.s.state === 'done') - (b.s.state === 'done') || String(a.plan.first).localeCompare(String(b.plan.first)); });
       var rev = revolving(db, p.id);
       var total = 0, paid = 0, remaining = rev, monthly = 0;
       plans.forEach(function (x) { total += x.s.total; paid += x.s.paid; remaining += x.s.remaining; if (x.s.state !== 'done') monthly += x.s.monthly; });
-      var fromOthers = list(db.receivables).filter(function (r) { return r.providerId === p.id && !r.archived; })
-        .reduce(function (s, r) { return s + schedule(r, recvPaid(db, r.id), today).remaining; }, 0);
       return {
         provider: p, plans: plans, revolving: rev, total: round2(total + rev), paid: round2(paid), remaining: round2(remaining),
-        monthly: round2(monthly), fromOthers: round2(fromOthers), mine: round2(Math.max(0, remaining - fromOthers)),
+        monthly: round2(monthly),
         pct: total + rev > 0 ? Math.round(paid / (total + rev) * 100) : 0,
         late: plans.some(function (x) { return x.s.state === 'late'; }),
       };
     });
-    var sum = { total: 0, paid: 0, remaining: 0, monthly: 0, fromOthers: 0 };
-    providers.forEach(function (p) { sum.total += p.total; sum.paid += p.paid; sum.remaining += p.remaining; sum.monthly += p.monthly; sum.fromOthers += p.fromOthers; });
+    var sum = { total: 0, paid: 0, remaining: 0, monthly: 0 };
+    providers.forEach(function (p) { sum.total += p.total; sum.paid += p.paid; sum.remaining += p.remaining; sum.monthly += p.monthly; });
     Object.keys(sum).forEach(function (k) { sum[k] = round2(sum[k]); });
     sum.pct = sum.total > 0 ? Math.round(sum.paid / sum.total * 100) : 0;
     return { providers: providers, sum: sum };
   }
 
+  // قسط الكارت المقابل للشخص: مربوط بـ planId، أو نفس الجهة واسمه في العنوان
+  function planOfRecv(db, r) {
+    var p = db.plans[r.planId];
+    if (p && !p.archived) return p;
+    var n = String(r.person || '').trim().toLowerCase();
+    return (n && list(db.plans).filter(function (x) { return isOthers(x) && !x.archived && x.providerId === r.providerId && String(x.title).toLowerCase().indexOf(n) >= 0; })[0]) || null;
+  }
   function receivables(db, todayStr) {
     var today = todayDate(todayStr);
     var items = list(db.receivables).filter(function (r) { return !r.archived; }).map(function (r) {
-      return { rec: r, s: schedule(r, recvPaid(db, r.id), today), provider: db.providers[r.providerId] || null };
+      var plan = planOfRecv(db, r), s = schedule(r, recvPaid(db, r.id), today);
+      var left = plan ? schedule(plan, planPaid(db, plan.id), today).remaining : 0;
+      return { rec: r, s: s, provider: db.providers[r.providerId] || null, plan: plan, unpaid: Math.max(0, round2(left - s.remaining)) };
     }).sort(function (a, b) {
       var rank = { late: 0, upcoming: 1, done: 2 };
       return rank[a.s.state] - rank[b.s.state] || String(a.rec.person).localeCompare(String(b.rec.person), 'ar');
@@ -551,23 +593,6 @@ var Fin = (function () {
     Object.keys(sum).forEach(function (k) { sum[k] = round2(sum[k]); });
     sum.pct = sum.total > 0 ? Math.round(sum.paid / sum.total * 100) : 0;
     return { items: items, sum: sum };
-  }
-
-  // كل المواعيد الجاية (اللي عليا واللي ليا) لحد آخر الشهر الجاي + أي متأخر
-  function agenda(db, todayStr, horizonDays) {
-    var today = todayDate(todayStr), out = [];
-    var hz = horizonDays == null ? 31 : horizonDays;
-    debts(db, todayStr).providers.forEach(function (p) {
-      p.plans.forEach(function (x) {
-        if (x.s.late) out.push({ dir: 'out', kind: 'late', title: x.plan.title, sub: p.provider.name, amount: x.s.late.amount, date: x.s.late.since, days: -x.s.late.days, ref: x.plan.id });
-        if (x.s.next && x.s.next.days <= hz) out.push({ dir: 'out', kind: 'due', title: x.plan.title, sub: p.provider.name, amount: x.s.next.amount, date: x.s.next.date, days: x.s.next.days, ref: x.plan.id });
-      });
-    });
-    receivables(db, todayStr).items.forEach(function (x) {
-      if (x.s.late) out.push({ dir: 'in', kind: 'late', title: x.rec.person, sub: x.provider ? x.provider.name : '', amount: x.s.late.amount, date: x.s.late.since, days: -x.s.late.days, ref: x.rec.id });
-      if (x.s.next && x.s.next.days <= hz) out.push({ dir: 'in', kind: 'due', title: x.rec.person, sub: x.provider ? x.provider.name : '', amount: x.s.next.amount, date: x.s.next.date, days: x.s.next.days, ref: x.rec.id });
-    });
-    return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
   /* ---------- المصاريف والدخل ---------- */
@@ -586,7 +611,7 @@ var Fin = (function () {
       if (monthKey(t.date) !== key || txCurrency(db, t) !== cur) return;
       var a = Number(t.amount) || 0;
       if (t.type === 'income') r.income += a;
-      else if (isSpend(t)) {
+      else if (isSpend(t) && !(t.type === 'planPay' && isOthers(db.plans[t.planId]))) {
         r.spent += a;
         var c = spendCategory(db, t);
         r.byCat[c] = (r.byCat[c] || 0) + a;
@@ -713,29 +738,23 @@ var Fin = (function () {
   /* ---------- جدول الشهور: عليا كام كل شهر ---------- */
   // لكل قسط: نوزع المدفوع على الأقساط بالترتيب، واللي فاضل من كل قسط بيتحط في شهره (والمتأخر في الشهر الحالي)
   function dues(item, paid) {
-    var total = Number(item.total) || 0, m = Number(item.monthly) || total, first = parse(item.first);
+    var av = amountsOf(item), total = av ? av.total : Number(item.total) || 0, m = Number(item.monthly) || total, first = parse(item.first);
     if (!first || !(total > 0)) return [];
-    var P = (Number(item.before) || 0) + (paid || 0), n = Math.max(1, Math.ceil(total / m - 1e-9)), out = [];
+    var P = (Number(item.before) || 0) + (paid || 0), n = av ? av.list.length : Math.max(1, Math.ceil(total / m - 1e-9)), out = [], start = 0;
     for (var k = 0; k < n; k++) {
-      var inst = Math.min(m, round2(total - k * m)), covered = Math.max(0, Math.min(inst, P - k * m)), due = round2(inst - covered);
-      if (due > EPS) out.push({ date: iso(addMonths(first, k, first.getDate())), amount: due });
+      var inst = av ? av.list[k] : Math.min(m, round2(total - k * m)), covered = Math.max(0, Math.min(inst, round2(P - start))), due = round2(inst - covered);
+      if (due > EPS) out.push({ date: iso(addMonths(first, k, first.getDate())), amount: due, est: !!av && k >= av.known });
+      start = round2(start + inst);
     }
     return out;
   }
   function forecast(db, todayStr, maxMonths) {
     var now = iso(todayDate(todayStr)).slice(0, 7), rows = {}, last = now;
-    var row = function (k) { if (!rows[k]) rows[k] = { key: k, out: 0, inn: 0, items: [] }; return rows[k]; };
-    list(db.plans).filter(function (x) { return !x.archived && db.providers[x.providerId] && !db.providers[x.providerId].archived; }).forEach(function (x) {
+    var row = function (k) { if (!rows[k]) rows[k] = { key: k, out: 0, items: [] }; return rows[k]; };
+    ownPlans(db).forEach(function (x) {
       dues(x, planPaid(db, x.id)).forEach(function (d) {
         var k = d.date.slice(0, 7) < now ? now : d.date.slice(0, 7), r = row(k);
-        r.out += d.amount; r.items.push({ dir: 'out', title: x.title, sub: db.providers[x.providerId].name, amount: d.amount, date: d.date });
-        if (k > last) last = k;
-      });
-    });
-    list(db.receivables).filter(function (x) { return !x.archived; }).forEach(function (x) {
-      dues(x, recvPaid(db, x.id)).forEach(function (d) {
-        var k = d.date.slice(0, 7) < now ? now : d.date.slice(0, 7), r = row(k);
-        r.inn += d.amount; r.items.push({ dir: 'in', title: x.person, sub: (db.providers[x.providerId] || {}).name || '', amount: d.amount, date: d.date });
+        r.out += d.amount; if (d.est) r.est = true; r.items.push({ planId: x.id, providerId: x.providerId, title: x.title, sub: db.providers[x.providerId].name, amount: d.amount, date: d.date, est: d.est });
         if (k > last) last = k;
       });
     });
@@ -743,9 +762,8 @@ var Fin = (function () {
     var fixedSum = round2(fixed.reduce(function (a, f) { return a + (Number(f.amount) || 0); }, 0));
     var out = [], k = now, cap = maxMonths || 36;
     while (k <= last && out.length < cap) {
-      var r = rows[k] || { key: k, out: 0, inn: 0, items: [] };
-      r.out = round2(r.out); r.inn = round2(r.inn); r.fixed = fixedSum;
-      r.mine = round2(r.out - r.inn);
+      var r = rows[k] || { key: k, out: 0, items: [] };
+      r.out = r.mine = round2(r.out); r.fixed = fixedSum;
       r.total = round2(r.mine + fixedSum);
       r.items.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       out.push(r);
@@ -770,7 +788,7 @@ var Fin = (function () {
     return { amount: n ? round2(sum / n) : 0, src: n ? 'actual' : 'none' };
   }
   function ownPlans(db) {
-    return list(db.plans).filter(function (x) { return !x.archived && x.kind !== 'others' && db.providers[x.providerId] && !db.providers[x.providerId].archived; });
+    return list(db.plans).filter(function (x) { return !x.archived && !isOthers(x) && db.providers[x.providerId] && !db.providers[x.providerId].archived; });
   }
   // كرة التلج: لما قسط يخلص، فلوسه تروح على أصغر قسط مرن (اللي ينفع تدفع فيه زيادة)
   function snowball(db, todayStr) {
@@ -908,6 +926,31 @@ var Fin = (function () {
     return out;
   }
 
+  /* ---------- ملف تحديث الأرقام ---------- */
+  // بيرجّع السجلات اللي هتتغير من غير ما يلمس البيانات. لو أي بند مش واضح بيرمي خطأ ومفيش حاجة بتتغير.
+  function buildUpdate(db, o, todayStr) {
+    var today = todayDate(todayStr), out = [];
+    if (list(db.plans).some(function (x) { return x.upd === o.id; })) throw new Error('applied');
+    var one = function (arr, q) {
+      var hit = arr.filter(function (x) { return String(x.name || x.title).toLowerCase().indexOf(String(q).toLowerCase()) >= 0; });
+      if (hit.length !== 1) throw new Error('match:' + q);
+      return hit[0];
+    };
+    (o.plans || []).forEach(function (u, i) {
+      var prov = one(list(db.providers).filter(function (p) { return !p.archived; }), u.provider);
+      var own = ownPlans(db).filter(function (x) { return x.providerId === prov.id; });
+      if (u.match) {
+        var p = one(own, u.match), paid = schedule(p, planPaid(db, p.id), today).paid;
+        out.push({ c: 'plans', d: Object.assign({}, p, { upd: o.id }, u.close ? { total: paid, amounts: undefined, monthly: p.monthly || paid } : { before: round2(p.total - planPaid(db, p.id) - u.remaining) }) });
+      } else {
+        own.forEach(function (x) { out.push({ c: 'plans', d: Object.assign({}, x, { archived: true, upd: o.id }) }); });
+        out.push({ c: 'plans', d: { id: 'upd-' + o.id + '-' + i, upd: o.id, createdAt: iso(today), providerId: prov.id, title: u.title, total: u.total, amounts: u.amounts, first: u.first, before: 0, kind: 'self' } });
+        out.push({ c: 'providers', d: Object.assign({}, prov, { revBase: revRaw(db, prov.id) }) });
+      }
+    });
+    return out;
+  }
+
   function days(n, lang) { n = Math.abs(n); if (lang === 'en') return n === 1 ? '1 day' : n + ' days'; return n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? n + ' أيام' : n + ' يوم'; }
 
   function fmt(n, dec) {
@@ -919,7 +962,7 @@ var Fin = (function () {
   return {
     CUR: CUR, iso: iso, parse: parse, addMonths: addMonths, diffDays: diffDays, todayDate: todayDate, monthKey: monthKey, prevKey: prevKey,
     list: list, accountBalance: accountBalance, savings: savings, liquid: liquid, schedule: schedule, debts: debts, receivables: receivables,
-    revolving: revolving, agenda: agenda, month: month, months: months, insights: insights, reconcile: reconcile,
+    revolving: revolving, revRaw: revRaw, planPaid: planPaid, planOfRecv: planOfRecv, isOthers: isOthers, buildUpdate: buildUpdate, month: month, months: months, insights: insights, reconcile: reconcile,
     catName: catName, txCurrency: txCurrency, isSpend: isSpend, fmt: fmt, round2: round2, days: days, forecast: forecast, dues: dues, advise: advise, purchase: purchase, snowball: snowball, monthsWord: monthsWord, whatIf: whatIf,
   };
 })();
@@ -1024,8 +1067,9 @@ var Store = (function () {
       if (!r || !r.ok) { if (r && (r.error === 'wrong_pin' || r.error === 'no_pin')) emit('pin_changed'); throw new Error((r && r.error) || 'pull_failed'); }
       var db = fromRows(r.rows || []);
       S.queue.forEach(function (op) { applyOp(db, op); });
+      var same = JSON.stringify(db) === JSON.stringify(S.db);
       S.db = db; S.online = true; S.lastSync = Date.now();
-      return persist().then(function () { emit('data'); });
+      return persist().then(function () { if (!same) emit('data'); });
     }).catch(function () { S.online = false; }).then(function () { S.syncing = false; emit('sync'); });
   }
 
@@ -1083,6 +1127,9 @@ var Store = (function () {
       return call('status').then(function (r) { if (!r || !r.ok) throw new Error((r && r.error) || 'bad'); return r.hasPin ? 'login' : 'create'; });
     },
     demo: function () { return DEMO; },
+    // الجهاز بيفتكر الرقم السري عشان يفتح على طول. السيرفر لسه محمي بيه.
+    autoPin: function () { return lsGet('hs_auto_' + KEY) || (DEMO ? '123456' : null); },
+    remember: function (on) { if (on && S.pin) lsSet('hs_auto_' + KEY, S.pin); else lsDel('hs_auto_' + KEY); },
     unlock: function (pin) { return openVault(pin).then(function () { emit('data'); pull(); }); },
     create: function (pin) {
       return call('setPin', { pin: pin }).then(function (r) {
@@ -1100,11 +1147,11 @@ var Store = (function () {
       }).then(function () { return persist(true); }).then(function () { emit('data'); });
     },
     lock: function () { persist(true); S.pin = null; S.key = null; S.db = empty(); },
-    forget: function () { lsDel('hs_vault_' + KEY); S.pin = null; S.key = null; S.db = empty(); S.queue = []; },
+    forget: function () { lsDel('hs_vault_' + KEY); lsDel('hs_auto_' + KEY); S.pin = null; S.key = null; S.db = empty(); S.queue = []; },
     changePin: function (oldPin, newPin) {
       if (oldPin !== S.pin) return Promise.reject(new Error('wrong_pin'));
       var p = DEMO ? Promise.resolve({ ok: true }) : call('changePin', { pin: oldPin, newPin: newPin });
-      return p.then(function (r) { if (!r || !r.ok) throw new Error((r && r.error) || 'bad'); return newKey(newPin); }).then(function () { return persist(true); });
+      return p.then(function (r) { if (!r || !r.ok) throw new Error((r && r.error) || 'bad'); return newKey(newPin); }).then(function () { if (lsGet('hs_auto_' + KEY)) lsSet('hs_auto_' + KEY, newPin); return persist(true); });
     },
     get db() { return S.db; },
     status: function () { return { syncing: S.syncing, online: S.online, pending: S.queue.length, lastSync: S.lastSync, demo: DEMO }; },
@@ -1219,6 +1266,8 @@ var Demo = (function () {
 
   /* ---------- اللغة: عربي/إنجليزي ---------- */
   function isEn() { return ui.lang === 'en'; }
+  function t2(ar, en) { return isEn() ? en : ar; }
+  function askPin() { return lsGetA('hs_ask', '0') === '1'; }
   function curl(c) { return (isEn() ? CURL_EN : CURL)[c] || ''; }
   function monthName(i) { return (isEn() ? MONTHS_EN : MONTHS)[i]; }
   function kindName(k) { return (isEn() ? KIND_EN : KIND)[k] || ''; }
@@ -1353,9 +1402,9 @@ var Demo = (function () {
     if (pinMode === 'create' && pin !== pinFirst) { pinFirst = ''; $('#lockTitle').textContent = lockTitleText('create'); pinError(isEn() ? 'The two don\'t match. Start again.' : 'الرقمين مش زي بعض. ابدأ تاني.'); return; }
     busy(true);
     var p = pinMode === 'unlock' ? Store.unlock(pin) : pinMode === 'create' ? Store.create(pin) : Store.login(pin);
-    p.then(function () { busy(false); enterApp(); }).catch(function (e) { busy(false); pinError(errText(e)); });
+    p.then(function () { busy(false); if (!askPin()) Store.remember(true); enterApp(); }).catch(function (e) { busy(false); pinError(errText(e)); });
   }
-  function enterApp() { $('#lock').hidden = true; $('#app').hidden = false; render(); }
+  function enterApp() { $('#lockBtn').hidden = !askPin(); $('#lock').hidden = true; $('#app').hidden = false; render(); }
   function lockNow() { chat.contents = []; chat.log = []; Store.lock(); showLock('unlock'); }
 
   /* =================== الهيكل =================== */
@@ -1379,42 +1428,35 @@ var Demo = (function () {
   }
 
   /* =================== الرئيسية =================== */
-  function homeTab() {
-    var T = today(), D = Fin.debts(db(), T), S = Fin.savings(db()), L2 = Fin.liquid(db()), M = Fin.month(db(), T.slice(0, 7), 'AED');
-    var ag = Fin.agenda(db(), T, 31), ins = Fin.insights(db(), T, 'AED', isEn() ? 'en' : 'ar');
-    var s = D.sum, remPct = s.total > 0 ? s.remaining / s.total * 100 : 0;
-    var out = '<section class="card hero">' +
-      ring(remPct, 168, 14, 'var(--red)', '<small>' + txt('اللي عليا') + '</small><b class="num red">' + Fin.fmt(s.remaining) + '</b><small>' + txt('درهم') + '</small>', txt('اللي عليا')) +
-      '<div class="hero-side">' +
-      '<div class="kv"><span>' + txt('سددت') + '</span><b class="green num">' + s.pct + '%</b></div>' + bar(s.pct, 'var(--green)') +
-      '<div class="kv"><span>' + txt('الأقساط الشهرية') + '</span><b class="num">' + Fin.fmt(s.monthly) + ' <small>' + txt('درهم') + '</small></b></div>' +
-      (function () { var f = Fin.forecast(db(), T, 60); var last = f.months.filter(function (m) { return m.out > 0; }).pop(); return last ? '<div class="kv"><span>' + txt('كله يوصل صفر') + '</span><b class="green">' + mLabel(last.key) + '</b></div>' : ''; })() +
-      (s.fromOthers ? '<div class="kv"><span>' + txt('منها على ناس تانية') + '</span><b class="num gold">' + Fin.fmt(s.fromOthers) + '</b></div>' : '') +
-      '</div></section>';
-    var fcm = Fin.forecast(db(), T, 3).months.filter(function (m) { return m.items.length || m.fixed; });
-    var nm = fcm.filter(function (m) { return m.key > T.slice(0, 7); })[0] || fcm[0];
-    if (nm) out += '<button class="card nextm" data-go="debts"><span>' + (isEn() ? 'You owe ' + (nm.key === T.slice(0, 7) ? 'this month' : 'in ' + monthName(+nm.key.slice(5) - 1)) : 'عليك ' + (nm.key === T.slice(0, 7) ? 'الشهر ده' : 'شهر ' + monthName(+nm.key.slice(5) - 1))) + '</span><b class="num">' + Fin.fmt(nm.total) + ' <small>' + txt('درهم') + '</small></b><small class="muted">' + txt('أقساط') + ' ' + Fin.fmt(nm.mine) + (nm.fixed ? ' + ' + txt('ثابت') + ' ' + Fin.fmt(nm.fixed) : '') + ' ‹</small></button>';
-    out += '<section class="tiles">' +
-      tile(txt('درهم'), S.AED, 'AED', 'green') + tile(txt('جنيه'), S.EGP, 'EGP', 'green') + tile(txt('دهب'), S.GOLD, 'GOLD', 'gold') + '</section>';
-    var mp = M.income > 0 ? Math.round(M.spent / M.income * 100) : 0;
-    var avail = Fin.round2(L2.AED - S.AED);
-    out += '<section class="card"><div class="row-head"><h3>' + monthName(new Date().getMonth()) + '</h3><button class="link" data-go="spend">' + txt('التفاصيل') + ' ‹</button></div>' +
-      '<div class="trio"><div><span>' + txt('دخل') + '</span>' + amt(M.income, 'AED', 'green') + '</div><div><span>' + txt('صرفت') + '</span>' + amt(M.spent, 'AED', 'red') + '</div><div><span>' + (isEn() ? 'Available' : 'المتاح للصرف') + '</span>' + amt(avail, 'AED', avail < 0 ? 'red' : '') + '</div></div>' +
-      (M.income > 0 ? bar(mp, mp >= 90 ? 'var(--red)' : mp >= 70 ? 'var(--amber)' : 'var(--blue)') + '<p class="muted small">' + (isEn() ? 'Spent ' + mp + '% of this month\'s income' : 'صرفت ' + mp + '% من دخل الشهر') + '</p>' : '') + '</section>';
-    out += '<section class="card"><div class="row-head"><h3>' + txt('المواعيد الجاية') + '</h3><span class="muted small">' + (isEn() ? 'Within 31 days' : 'خلال 31 يوم') + '</span></div>' +
-      (ag.length ? '<ul class="agenda">' + (ui.agAll ? ag : ag.slice(0, 6)).map(agRow).join('') + '</ul>' +
-        (ag.length > 6 ? '<button class="link more" data-act="ag-all">' + (ui.agAll ? txt('عرض أقل') : (isEn() ? 'Show all (' + ag.length + ')' : 'عرض الكل (' + ag.length + ')')) + '</button>' : '')
-        : '<p class="empty">' + (isEn() ? 'No upcoming dues.' : 'مفيش مواعيد قريبة.') + '</p>') + '</section>';
-    if (ins.length) out += '<section class="insights"><h3 class="sec">' + (isEn() ? 'The app is telling you' : 'التطبيق بيقولك') + '</h3>' + ins.slice(0, 6).map(insCard).join('') + '</section>';
-    return out;
+  // الشهرين الجايين اللي فيهم فلوس عليا
+  function nextTwo(fc) {
+    var ms = fc.months.slice();
+    while (ms.length && !ms[0].items.length) ms.shift();
+    var k = ms.length ? ms[0].key : today().slice(0, 7), k2 = Fin.iso(Fin.addMonths(Fin.parse(k + '-01'), 1, 1)).slice(0, 7);
+    return [ms[0] || { key: k, out: 0, items: [] }, ms[1] || { key: k2, out: 0, items: [] }];
   }
-  function tile(label, v, cur, cls) { return '<button class="tile" data-go="savings"><span>' + label + '</span><b class="num ' + cls + '">' + Fin.fmt(v, cur === 'GOLD' ? goldDec(v) : 0) + '</b><small>' + curl(cur) + '</small></button>'; }
-  function agRow(a) {
-    var late = a.kind === 'late';
-    return '<li class="' + (late ? 'late' : '') + '"><span class="dir ' + a.dir + '">' + (a.dir === 'out' ? '↑' : '↓') + '</span>' +
-      '<div class="ag-t"><b>' + esc(a.title) + '</b><span>' + esc(a.sub) + ' · ' + (late ? '<em>' + rel(a.days) + '</em>' : rel(a.days) + ' · ' + dLabel(a.date)) + '</span></div>' +
-      '<div class="ag-a">' + amt(a.amount, 'AED', a.dir === 'out' ? 'red' : 'green') +
-      '<button class="mini" data-act="' + (a.dir === 'out' ? 'pay-plan' : 'recv') + '" data-id="' + a.ref + '">' + (a.dir === 'out' ? txt('دفعت') : txt('استلمت')) + '</button></div></li>';
+  function dShort(s) { var d = Fin.parse(s); return d.getDate() + ' ' + monthName(d.getMonth()); }
+  function mShort(k) { return monthName(+k.slice(5) - 1); }
+  function est(x) { return x.est ? '~' : ''; }
+  function mbox(label, v, tag) { return '<' + (tag || 'div') + ' class="mbox"><span>' + label + '</span><b class="num">' + v + '</b></' + (tag ? 'button' : 'div') + '>'; }
+  function owedCard(D, fc, label) {
+    var two = nextTwo(fc);
+    return '<section class="card owed"><span>' + (label || txt('اللي عليا')) + '</span><b class="num red">' + Fin.fmt(D.sum.remaining) + '</b><div class="mboxes">' +
+      two.map(function (m) { return mbox(mShort(m.key), est(m) + Fin.fmt(m.out)); }).join('') + '</div></section>';
+  }
+  function homeTab() {
+    var T = today(), D = Fin.debts(db(), T), M = Fin.month(db(), T.slice(0, 7), 'AED'), fc = Fin.forecast(db(), T, 60);
+    var out = owedCard(D, fc);
+    var due = [];
+    D.providers.forEach(function (p) { p.plans.forEach(function (x) { var n = x.s.late ? { date: x.s.late.since, amount: x.s.late.amount, late: true } : x.s.next; if (x.s.state !== 'done' && n) due.push({ p: p.provider, plan: x.plan, n: n }); }); });
+    due.sort(function (a, b) { return a.n.date < b.n.date ? -1 : 1; });
+    if (due.length) out += '<section class="card"><h3>' + txt('أقساط') + '</h3><ul class="agenda">' + due.map(function (x) {
+      var same = x.plan.title.toLowerCase() === x.p.name.toLowerCase();
+      return '<li><div class="ag-t"><b>' + esc(x.plan.title) + '</b><span>' + (same ? '' : '<bdi>' + esc(x.p.name) + '</bdi> · ') + (x.n.late ? '<em>' + t2('متأخر', 'Late') + '</em> · ' : '') + dShort(x.n.date) + '</span></div><b class="num">' + Fin.fmt(x.n.amount) + '</b><button class="mini" data-act="pay-plan" data-id="' + x.plan.id + '">' + txt('دفعت') + '</button></li>';
+    }).join('') + '</ul></section>';
+    out += '<section class="card"><div class="row-head"><h3>' + monthName(new Date().getMonth()) + '</h3><button class="link" data-go="spend">' + txt('التفاصيل') + ' ‹</button></div>' +
+      '<div class="trio"><div><span>' + txt('دخل') + '</span>' + amt(M.income, 'AED', 'green') + '</div><div><span>' + txt('صرفت') + '</span>' + amt(M.spent, 'AED', 'red') + '</div><div><span>' + txt('فاضل') + '</span>' + amt(Math.round(M.income) - Math.round(M.spent), 'AED', M.saved < 0 ? 'red' : '') + '</div></div></section>';
+    return out;
   }
   function insCard(i) { return '<div class="ins ' + i.level + '"><p>' + esc(i.text) + '</p></div>'; }
 
@@ -1598,54 +1640,34 @@ var Demo = (function () {
 
   /* =================== اللي عليا =================== */
   function debtsTab() {
-    var en = isEn();
-    var D = Fin.debts(db(), today()), s = D.sum;
-    var out = head(txt('اللي عليا'), en ? 'Everything in AED' : 'كل حاجة بالدرهم', '<button class="ghost-btn" data-act="new-provider">+ ' + (en ? 'Provider' : 'جهة') + '</button>');
-    out += '<section class="card hero">' + ring(s.total ? s.remaining / s.total * 100 : 0, 140, 13, 'var(--red)', '<small>' + (en ? 'Remaining' : 'المتبقي') + '</small><b class="num red">' + Fin.fmt(s.remaining) + '</b><small>' + (en ? 'of ' : 'من ') + Fin.fmt(s.total) + '</small>') +
-      '<div class="hero-side"><div class="kv"><span>' + (en ? 'Paid' : 'اتدفع') + '</span><b class="green num">' + Fin.fmt(s.paid) + '</b></div>' + bar(s.pct, 'var(--green)') +
-      '<div class="kv"><span>' + txt('الأقساط الشهرية') + '</span><b class="num">' + Fin.fmt(s.monthly) + '</b></div>' +
-      (s.fromOthers ? '<div class="kv"><span>' + (en ? 'Actually on you' : 'عليك فعلياً') + '</span><b class="num">' + Fin.fmt(Math.max(0, s.remaining - s.fromOthers)) + '</b></div>' : '') + '</div></section>';
-    out += forecastCard();
-    if (!D.providers.length) out += '<p class="empty card">' + (en ? 'Add a provider (card or installment plan) from the "+ Provider" button.' : 'ضيف جهة (كارت أو تقسيط) من زرار «+ جهة».') + '</p>';
+    var D = Fin.debts(db(), today()), fc = Fin.forecast(db(), today(), 60), done = [], empty = [];
+    var out = head(txt('اللي عليا'), '', '<button class="ghost-btn" data-act="new-provider">+ ' + t2('جهة', 'Provider') + '</button>') + owedCard(D, fc, t2('الإجمالي', 'Total'));
     D.providers.forEach(function (p) {
-      var open = ui.open[p.provider.id] !== false;
-      var live = p.plans.filter(function (x) { return x.s.state !== 'done'; });
-      var endK = live.reduce(function (a, x) { return x.s.end > a ? x.s.end : a; }, ''), mLeft = live.reduce(function (a, x) { return Math.max(a, x.s.monthsLeft); }, 0);
-      out += '<section class="card prov' + (p.late ? ' has-late' : '') + '"><button class="prov-h" data-toggle="' + p.provider.id + '" aria-expanded="' + open + '">' +
-        ring(p.total ? p.remaining / p.total * 100 : 0, 58, 7, 'var(--red)', '<b class="num tiny">' + (p.total ? Math.round(p.remaining / p.total * 100) : 0) + '%</b>') +
-        '<span class="prov-t"><b>' + esc(p.provider.name) + '</b><small>' + (kindName(p.provider.kind) || '') + (p.monthly ? ' · ' + Fin.fmt(p.monthly) + (en ? '/mo' : ' شهرياً') : '') + (p.late ? ' · <em>' + (en ? 'has a late payment' : 'فيه متأخر') + '</em>' : '') + '</small></span>' +
-        '<span class="prov-a">' + amt(p.remaining, 'AED', p.remaining ? 'red' : 'green') + '</span></button>';
-      if (open) {
-        out += '<div class="plans">';
-        if (endK) out += '<div class="ends"><span>' + (en ? 'This card reaches' : 'الكارت ده يوصل') + ' <b>' + (en ? 'zero' : 'صفر') + '</b></span><b>' + mLabel(endK.slice(0, 7)) + '</b><small>' + (en ? 'in ' : 'بعد ') + Fin.monthsWord(mLeft, en ? 'en' : 'ar') + (p.revolving > 0 ? (en ? ' + card purchases' : ' + مشتريات الكارت') : '') + '</small></div>';
-        p.plans.forEach(function (x) { out += planRow(x.plan, x.s); });
-        if (p.revolving > 0 || p.provider.kind === 'card') {
-          out += '<div class="plan rev"><div class="plan-t"><b>' + (en ? 'Card purchases' : 'مشتريات على الكارت') + '</b><small>' + (en ? 'Expenses you paid with this card' : 'المصاريف اللي دفعتها بالكارت ده') + '</small></div>' + amt(p.revolving, 'AED', p.revolving ? 'red' : '') +
-            (p.revolving > 0 ? '<button class="mini" data-act="card-pay" data-id="' + p.provider.id + '">' + txt('استلمت') + '</button>' : '') + '</div>';
-        }
-        if (p.fromOthers) out += '<p class="note-line gold">' + (en ? 'Of which ' + Fin.fmt(p.fromOthers) + ' AED is on other people · actually yours: ' + Fin.fmt(p.mine) : 'منها ' + Fin.fmt(p.fromOthers) + ' درهم على ناس تانية · عليك إنت ' + Fin.fmt(p.mine)) + '</p>';
-        out += '<div class="prov-actions"><button class="ghost-btn" data-act="new-plan" data-id="' + p.provider.id + '">+ ' + (en ? 'New installment' : 'قسط جديد') + '</button><button class="ghost-btn" data-act="edit-provider" data-id="' + p.provider.id + '">' + (en ? 'Edit' : 'تعديل') + '</button></div></div>';
-      }
-      out += '</section>';
+      var id = p.provider.id, live = p.plans.filter(function (x) { return x.s.state !== 'done'; });
+      p.plans.forEach(function (x) { if (x.s.state === 'done') done.push(x); });
+      if (!live.length && !p.revolving) { empty.push(p.provider); return; }
+      out += '<section class="card prov' + (p.late ? ' has-late' : '') + '"><div class="prov-h"><button class="prov-n" data-act="edit-provider" data-id="' + id + '">' + esc(p.provider.name) + ' ✎</button><b class="num red">' + Fin.fmt(p.remaining) + '</b></div><div class="plans">' +
+        live.map(function (x) { return planRow(x.plan, x.s, live.length === 1 && x.s.variable); }).join('') +
+        (p.revolving ? '<div class="plan"><div class="plan-t"><b>' + t2('مشتريات', 'Purchases') + '</b><b class="num">' + Fin.fmt(p.revolving) + '</b></div>' + acts('card-pay', 'card-edit', id) + '</div>' : '') +
+        '<button class="link add" data-act="new-plan" data-id="' + id + '">+ ' + t2('قسط', 'Installment') + '</button></div></section>';
     });
+    if (empty.length) out += '<section class="card"><ul class="plainl">' + empty.map(function (p) { return '<li><button class="prov-n" data-act="edit-provider" data-id="' + p.id + '">' + esc(p.name) + ' ✎</button><button class="link" data-act="new-plan" data-id="' + p.id + '">+ ' + t2('قسط', 'Installment') + '</button><b class="num green">0</b></li>'; }).join('') + '</ul></section>';
+    out += monthsCard(fc);
+    if (done.length) out += '<section class="card"><button class="row-btn" data-toggle="done" aria-expanded="' + !!ui.open.done + '"><span>' + t2('خلص', 'Done') + ' ✓</span><span class="num">' + done.length + '</span></button>' +
+      (ui.open.done ? '<ul class="plainl">' + done.map(function (x) { return '<li><button class="prov-n" data-act="edit-plan" data-id="' + x.plan.id + '">' + esc(x.plan.title) + ' ✎</button><b class="num green">' + Fin.fmt(x.s.paid) + '</b></li>'; }).join('') + '</ul>' : '') + '</section>';
     return out;
   }
-  function forecastCard() {
-    var en = isEn();
-    var fc = Fin.forecast(db(), today(), 36), ms = fc.months;
-    if (ms.length && !ms[0].items.length && ms.length > 1) ms = ms.slice(1); // لو الشهر ده مفيهوش أقساط نبدأ من الجاي
-    var rows = ms.map(function (m) {
+  function acts(pay, edit, id, label) {
+    return '<div class="acts"><button class="mini" data-act="' + pay + '" data-id="' + id + '">' + (label || txt('دفعت')) + '</button><button class="mini ed" data-act="' + edit + '" data-id="' + id + '">' + t2('تعديل', 'Edit') + '</button></div>';
+  }
+  function monthsCard(fc) {
+    var ms = fc.months.filter(function (m) { return m.items.length; });
+    if (!ms.length) return '';
+    return '<section class="card"><h3>' + t2('كل الشهور', 'All months') + '</h3><ul class="plainl">' + ms.map(function (m) {
       var open = ui.fcOpen === m.key;
-      return '<tr class="' + (open ? 'open' : '') + '"><th scope="row"><button data-fc="' + m.key + '" aria-expanded="' + open + '">' + mLabel(m.key) + '</button></th>' +
-        '<td class="num">' + Fin.fmt(m.mine) + '</td><td class="num muted">' + (m.fixed ? Fin.fmt(m.fixed) : '—') + '</td><td class="num tot">' + Fin.fmt(m.total) + '</td></tr>' +
-        (open ? '<tr class="fc-items"><td colspan="4"><ul>' + m.items.map(function (i) {
-          return '<li><span>' + (i.dir === 'in' ? '<b class="green">↓</b> ' : '') + esc(i.title) + ' <small>' + esc(i.sub) + ' · ' + dLabel(i.date) + '</small></span><b class="num ' + (i.dir === 'in' ? 'green' : '') + '">' + (i.dir === 'in' ? '−' : '') + Fin.fmt(i.amount) + '</b></li>';
-        }).join('') + fc.fixed.map(function (f) { return '<li><span>' + esc(f.name) + ' <small>' + txt('ثابت') + '</small></span><b class="num">' + Fin.fmt(f.amount) + '</b></li>'; }).join('') + '</ul></td></tr>' : '');
-    }).join('');
-    return '<section class="card"><div class="row-head"><h3>' + (en ? 'What you owe each month' : 'عليك كام كل شهر') + '</h3><button class="link" data-act="fixed">' + (en ? 'Fixed expenses' : 'المصاريف الثابتة') + '</button></div>' +
-      (ms.length && ms.some(function (m) { return m.items.length; }) ? '<div class="fc-wrap"><table class="fc"><thead><tr><th>' + (en ? 'Month' : 'الشهر') + '</th><th>' + (en ? 'Your installments' : 'أقساطك') + '</th><th>' + (en ? 'Fixed' : 'ثابت') + '</th><th>' + (en ? 'Total' : 'الإجمالي') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-        '<p class="muted small">' + (en ? '"Your installments" = bank installments minus what people are paying you back. Tap any month for details.' : '«أقساطك» = أقساط البنوك ناقص اللي الناس بيدفعوهولك. دوس على أي شهر للتفاصيل.') + (fc.fixedSum ? (en ? ' From ' + mLabel(fc.freeFrom) + ': fixed only (' + Fin.fmt(fc.fixedSum) + ').' : ' من ' + mLabel(fc.freeFrom) + ': الثابت بس (' + Fin.fmt(fc.fixedSum) + ').') : '') + '</p>'
-        : '<p class="empty">' + (en ? 'No upcoming installments.' : 'مفيش أقساط جاية.') + (fc.fixedSum ? (en ? ' Fixed every month: ' + Fin.fmt(fc.fixedSum) + ' AED.' : ' الثابت كل شهر: ' + Fin.fmt(fc.fixedSum) + ' درهم.') : '') + '</p>') + '</section>';
+      return '<li><button class="row-btn" data-fc="' + m.key + '" aria-expanded="' + open + '"><span>' + mLabel(m.key) + '</span><b class="num">' + est(m) + Fin.fmt(m.out) + '</b></button>' +
+        (open ? '<ul class="sub">' + m.items.map(function (i) { return '<li><span>' + esc(i.title) + '</span><span class="num">' + est(i) + Fin.fmt(i.amount) + '</span></li>'; }).join('') + '</ul>' : '') + '</li>';
+    }).join('') + '</ul></section>';
   }
   function fixedView() {
     var en = isEn();
@@ -1696,15 +1718,12 @@ var Demo = (function () {
     });
     return n;
   }
-  function planRow(plan, s) {
-    var en = isEn();
-    var badge = s.state === 'done' ? '<span class="badge g">' + (en ? 'Done ✓' : 'خلص ✓') + '</span>' : s.state === 'late' ? '<span class="badge r">' + (en ? 'Late ' : 'متأخر ') + Fin.days(s.late.days, en ? 'en' : 'ar') + '</span>' : s.next ? '<span class="badge ' + (s.next.days <= 5 ? 'a' : 'b') + '">' + rel(s.next.days) + '</span>' : '';
-    return '<div class="plan ' + s.state + '"><button class="plan-main" data-act="edit-plan" data-id="' + plan.id + '"><div class="plan-t"><b>' + esc(plan.title) + '</b>' + badge + '</div>' +
-      bar(s.pct, s.state === 'done' ? 'var(--green)' : 'var(--blue)') +
-      '<div class="plan-n"><span>' + (en ? 'Paid ' : 'دفعت ') + '<b class="num">' + Fin.fmt(s.paid) + '</b> ' + (en ? 'of ' : 'من ') + '<span class="num">' + Fin.fmt(s.total) + '</span></span><span>' + (en ? 'Remaining ' : 'باقي ') + '<b class="num red">' + Fin.fmt(s.remaining) + '</b></span></div>' +
-      (s.state !== 'done' ? '<div class="plan-n muted"><span>' + (en ? (s.variable ? 'Next month\'s installment ' : 'Installment ') : (s.variable ? 'قسط الشهر الجاي ' : 'القسط ')) + Fin.fmt(s.monthly) + '</span><span>' + (en ? 'Ends in ' : 'هيخلص بعد ') + Fin.monthsWord(s.monthsLeft, en ? 'en' : 'ar') + ' (' + mLabel(s.end.slice(0, 7)) + ')</span></div>' : '') +
-      (s.late ? '<div class="plan-n red">' + (en ? 'Late ' + Fin.fmt(s.late.amount) + ' AED since ' + dLabel(s.late.since) : 'متأخر عليك ' + Fin.fmt(s.late.amount) + ' درهم من ' + dLabel(s.late.since)) + '</div>' : s.next ? '<div class="plan-n">' + (en ? 'Next: ' : 'الجاي: ') + '<b class="num">' + Fin.fmt(s.next.amount) + '</b> ' + (en ? 'on ' : 'يوم ') + dLabel(s.next.date) + '</div>' : '') +
-      '</button>' + (s.state !== 'done' ? '<button class="mini wide" data-act="pay-plan" data-id="' + plan.id + '">' + (en ? 'Paid the installment' : 'دفعت القسط') + '</button>' : '') + '</div>';
+  function planRow(plan, s, bare) {
+    var ds = Fin.dues(plan, planPaidOf(plan.id)), late = s.late ? ' <span class="badge r">' + t2('متأخر', 'Late') + '</span>' : '', d0 = ds[0];
+    var body = s.variable
+      ? '<div class="mboxes">' + ds.slice(0, 3).map(function (d) { return mbox(mShort(d.date.slice(0, 7)), est(d) + Fin.fmt(d.amount), 'button data-act="edit-plan" data-id="' + plan.id + '"'); }).join('') + '</div>'
+      : '<div class="mline"><span><b class="num">' + Fin.fmt(d0.amount) + '</b> · ' + dShort(d0.date) + '</span><span class="muted">' + t2('لحد ', 'until ') + mLabel(s.end.slice(0, 7)) + '</span></div>';
+    return '<div class="plan ' + s.state + '">' + (bare ? late : '<div class="plan-t"><b>' + esc(plan.title) + late + '</b><b class="num">' + Fin.fmt(s.remaining) + '</b></div>') + body + acts('pay-plan', 'edit-plan', plan.id) + '</div>';
   }
 
   /* =================== الادخار =================== */
@@ -1726,36 +1745,36 @@ var Demo = (function () {
     var en = isEn();
     var S = Fin.savings(db()), L2 = Fin.liquid(db());
     var others = L2.accounts.filter(function (x) { return !x.acc.isSavings; });
-    var out = head(txt('الادخار'), en ? 'Only accounts marked "savings"' : 'الحسابات المعلّمة «ادخار» بس', '<button class="ghost-btn" data-act="new-account">+ ' + (en ? 'Account' : 'حساب') + '</button>');
+    var out = head(txt('الادخار'), '', '<button class="ghost-btn" data-act="new-account">+ ' + (en ? 'Account' : 'حساب') + '</button>');
     var savAccs = S.accounts;
     if (!savAccs.length) out += '<p class="empty card">' + (en ? 'No account marked "savings". Tap any account below, open it, then "Edit", and set "Savings account".' : 'مفيش حساب متعلّم «ادخار». دوس على أي حساب تحت وافتحه، وبعدين «تعديل»، وحدد «حساب ادخار».') + '</p>';
     else out += accGroup(txt('الادخار'), savAccs, S);
-    out += accGroup(en ? 'Your other accounts' : 'حساباتك التانية', others, null, en ? 'Your money is there, but it doesn\'t count as savings — you can spend from it normally.' : 'فلوسك فيها، بس مش بتتحسب ادخار — تقدر تصرف منها عادي.');
+    out += accGroup(en ? 'Your other accounts' : 'حساباتك التانية', others, null, '');
     out += '<button class="ghost-btn full" data-act="new-transfer">⇄ ' + (en ? 'Transfer between my accounts' : 'تحويل بين حساباتي') + '</button>';
     return out;
   }
 
   /* =================== أقساط من بطاقتي =================== */
   function mineTab() {
-    var en = isEn();
-    var R = Fin.receivables(db(), today()), s = R.sum;
-    var out = head(en ? 'Installments from my card' : 'أقساط من بطاقتي', en ? 'People paying you back monthly' : 'ناس بيدفعولك قسط كل شهر', '<button class="ghost-btn" data-act="new-recv">+ ' + (en ? 'Person' : 'شخص') + '</button>');
-    out += '<section class="card hero">' + ring(s.pct, 140, 13, 'var(--green)', '<small>' + txt('استلمت') + '</small><b class="num green">' + s.pct + '%</b><small>' + Fin.fmt(s.paid) + ' ' + (en ? 'of ' : 'من ') + Fin.fmt(s.total) + '</small>') +
-      '<div class="hero-side"><div class="kv"><span>' + (en ? 'Owed to you' : 'ليك عند الناس') + '</span><b class="num gold">' + Fin.fmt(s.remaining) + '</b></div>' +
-      '<div class="kv"><span>' + (en ? 'Expected each month' : 'المفروض كل شهر') + '</span><b class="num">' + Fin.fmt(s.monthly) + '</b></div>' +
-      (s.late ? '<div class="kv"><span>' + (en ? 'Late from them' : 'متأخر عليهم') + '</span><b class="num red">' + Fin.fmt(s.late) + '</b></div>' : '') + '</div></section>';
-    if (!R.items.length) out += '<p class="empty card">' + (en ? 'If someone took money on your card and is paying it in installments, add them from "+ Person".' : 'لو حد أخد فلوس على كارتك وبيقسطها، ضيفه من «+ شخص».') + '</p>';
+    var R = Fin.receivables(db(), today()), linked = {}, done = [];
+    var out = head(t2('بطاقتي', 'My card'), '', '<button class="ghost-btn" data-act="new-recv">+ ' + t2('شخص', 'Person') + '</button>');
+    out += '<section class="card owed"><span>' + t2('ليا عند الناس', 'Owed to me') + '</span><b class="num gold">' + Fin.fmt(R.sum.remaining) + '</b></section>';
     R.items.forEach(function (x) {
-      var st = x.s, r = x.rec;
-      var badge = st.state === 'done' ? '<span class="badge g">' + (en ? 'Done ✓' : 'خلص ✓') + '</span>' : st.state === 'late' ? '<span class="badge r">' + (en ? 'Late ' : 'متأخر ') + Fin.days(st.late.days, en ? 'en' : 'ar') + '</span>' : st.next ? '<span class="badge ' + (st.next.days <= 5 ? 'a' : 'b') + '">' + rel(st.next.days) + '</span>' : '';
-      out += '<section class="card person ' + st.state + '"><button class="plan-main" data-act="edit-recv" data-id="' + r.id + '"><div class="plan-t"><b>' + esc(r.person) + '</b>' + badge + '</div>' +
-        '<small class="muted">' + (en ? 'On ' : 'على ') + esc(x.provider ? x.provider.name : '—') + (r.phone ? ' · <span dir="ltr">' + esc(r.phone) + '</span>' : '') + '</small>' +
-        bar(st.pct, st.state === 'late' ? 'var(--red)' : 'var(--green)') +
-        '<div class="plan-n"><span>' + txt('استلمت') + ' <b class="num green">' + Fin.fmt(st.paid) + '</b> ' + (en ? 'of ' : 'من ') + '<span class="num">' + Fin.fmt(st.total) + '</span></span><span>' + (en ? 'Remaining ' : 'باقي ') + '<b class="num">' + Fin.fmt(st.remaining) + '</b></span></div>' +
-        (st.late ? '<div class="plan-n red">' + (en ? 'Late ' + Fin.fmt(st.late.amount) + ' AED since ' + dLabel(st.late.since) : 'متأخر عليه ' + Fin.fmt(st.late.amount) + ' درهم من ' + dLabel(st.late.since)) + '</div>' : st.next ? '<div class="plan-n">' + (en ? 'Next: ' : 'الجاي: ') + '<b class="num">' + Fin.fmt(st.next.amount) + '</b> ' + (en ? 'on ' : 'يوم ') + dLabel(st.next.date) + '</div>' : '') +
-        (st.state !== 'done' ? '<div class="plan-n muted"><span>' + (en ? 'Installment ' : 'القسط ') + Fin.fmt(st.monthly) + '</span><span>' + (en ? 'Ends in ' : 'هيخلص بعد ') + Fin.monthsWord(st.monthsLeft, en ? 'en' : 'ar') + ' (' + mLabel(st.end.slice(0, 7)) + ')</span></div>' : '') +
-        '</button>' + (st.state !== 'done' ? '<button class="mini wide green-btn" data-act="recv" data-id="' + r.id + '">' + (en ? 'Received the installment' : 'استلمت القسط') + '</button>' : '') + '</section>';
+      var s = x.s, r = x.rec, n = s.late ? { amount: s.late.amount, date: s.late.since } : s.next;
+      if (x.plan) linked[x.plan.id] = 1;
+      if (s.state === 'done' && !x.unpaid) { done.push(r); return; }
+      out += '<section class="card person ' + s.state + '"><div class="plan-t"><b>' + esc(r.person) + (s.late ? ' <span class="badge r">' + t2('متأخر', 'Late') + '</span>' : '') + '</b><b class="num gold">' + Fin.fmt(s.remaining) + '</b></div>' +
+        bar(s.pct, 'var(--green)') +
+        (n ? '<div class="mline"><span><b class="num">' + Fin.fmt(n.amount) + '</b> · ' + dShort(n.date) + '</span><span class="muted">' + t2('لحد ', 'until ') + mLabel(s.end.slice(0, 7)) + '</span></div>' : '') +
+        (x.unpaid ? '<div class="mline amber"><span>' + t2('استلمت ومدفعتش', 'Received, not paid') + ' <b class="num">' + Fin.fmt(x.unpaid) + '</b></span><button class="mini" data-act="pay-plan" data-id="' + x.plan.id + '">' + txt('دفعت') + '</button></div>' : '') +
+        (s.state === 'done' ? '' : acts('recv', 'edit-recv', r.id, t2('استلمت ودفعت', 'Received & paid'))) + '</section>';
     });
+    // أقساط ناس من غير شخص متسجل: تفضل ظاهرة هنا
+    L('plans').filter(function (p) { return Fin.isOthers(p) && !p.archived && !linked[p.id]; }).forEach(function (p) {
+      var s = Fin.schedule(p, planPaidOf(p.id), Fin.todayDate());
+      if (s.state !== 'done') out += '<section class="card person"><div class="plan-t"><b>' + esc(p.title) + '</b><b class="num gold">' + Fin.fmt(s.remaining) + '</b></div>' + acts('pay-plan', 'edit-plan', p.id) + '</section>';
+    });
+    if (done.length) out += '<section class="card"><ul class="plainl">' + done.map(function (r) { return '<li><button class="prov-n" data-act="edit-recv" data-id="' + r.id + '">' + esc(r.person) + ' ✎</button><b class="green">✓</b></li>'; }).join('') + '</ul></section>';
     return out;
   }
 
@@ -1865,7 +1884,7 @@ var Demo = (function () {
         { id: 'amount', type: 'amount', label: en ? 'Amount' : 'المبلغ', value: t.amount, unit: '<span id="unit">' + curl(curOf(src)) + '</span>' },
         { id: 'cat', type: 'chips', label: en ? 'Item' : 'البند', value: t.categoryId || '', options: cats('expense').filter(function (c) { return c.system !== 'inst'; }).map(function (c) { return { v: c.id, l: c.name, color: catColor(c.id) }; }) },
         { id: 'src', type: 'select', label: en ? 'Paid from' : 'اتدفع من', options: sourceOptions(src) },
-        { id: 'egp', type: 'number', label: en ? 'How many EGP arrived? (optional)' : 'وصل كام جنيه؟ (اختياري)', value: t.egpAmount, ph: en ? 'e.g. 39000' : 'مثلاً 39000', help: en ? 'If it was transferred to your Egyptian account, it\'ll be added to its balance.' : 'لو اتحولوا على حسابك المصري، هيتضافوا لرصيده.', show: function (v) { return egyptCat && v.cat === egyptCat.id; } },
+        { id: 'egp', type: 'number', label: en ? 'How many EGP arrived? (optional)' : 'وصل كام جنيه؟ (اختياري)', value: t.egpAmount, ph: en ? 'e.g. 39000' : 'مثلاً 39000', show: function (v) { return egyptCat && v.cat === egyptCat.id; } },
         { id: 'egpAcc', type: 'select', label: en ? 'To which account' : 'على أنهي حساب', options: accOptions(t.egpAccountId || (accounts('EGP')[0] || {}).id, ['EGP'], en ? 'Not to my account' : 'مش على حسابي'), show: function (v) { return egyptCat && v.cat === egyptCat.id; } },
         { id: 'date', type: 'date', label: en ? 'Date' : 'التاريخ', value: t.date },
         { id: 'note', type: 'text', label: en ? 'Note (optional)' : 'ملاحظة (اختياري)', value: t.note, ph: en ? 'e.g. Carrefour' : 'مثلاً: كارفور' },
@@ -1926,11 +1945,12 @@ var Demo = (function () {
       fields: [
         { id: 'amount', type: 'amount', label: en ? 'Amount' : 'المبلغ', value: Math.abs(t.amount), unit: curl(Fin.txCurrency(db(), t)) },
         { id: 'date', type: 'date', label: en ? 'Date' : 'التاريخ', value: t.date },
+        { id: 'src', type: 'select', label: en ? 'Account' : 'الحساب', options: accOptions(t.accountId, [Fin.txCurrency(db(), t)], t.type === 'adjust' ? '' : (en ? 'Not my accounts' : 'مش من حساباتي')) },
         { id: 'note', type: 'text', label: en ? 'Note' : 'ملاحظة', value: t.note },
       ],
       validate: function (v) { return need(num(v.amount)); },
-      onSubmit: function (v) { Store.upsert('tx', Object.assign({}, t, { amount: t.type === 'adjust' && t.amount < 0 ? -num(v.amount) : num(v.amount), date: v.date, note: v.note.trim() })); toast(en ? 'Saved ✓' : 'اتعدل ✓'); },
-      onDelete: function () { Store.remove('tx', t.id); },
+      onSubmit: function (v) { [t, db().tx[t.pair]].forEach(function (x) { if (x) Store.upsert('tx', Object.assign({}, x, { amount: t.type === 'adjust' && t.amount < 0 ? -num(v.amount) : num(v.amount), date: v.date, accountId: v.src, note: v.note.trim() })); }); toast(en ? 'Saved ✓' : 'اتعدل ✓'); },
+      onDelete: function () { if (db().tx[t.pair]) Store.remove('tx', t.pair); Store.remove('tx', t.id); },
     });
   }
 
@@ -1938,6 +1958,7 @@ var Demo = (function () {
   var VAR_MAX = 12; // أكبر عدد شهور للقسط «مختلف كل شهر»
   function planForm(providerId, plan) {
     plan = plan || {};
+    if (plan.id && Array.isArray(plan.amounts) && plan.amounts.length) return flexForm(plan);
     var en = isEn();
     var isVar = Array.isArray(plan.amounts) && plan.amounts.length > 0;
     var hasMonths = plan.total && plan.monthly && Math.abs(plan.total / plan.monthly - Math.round(plan.total / plan.monthly)) < 1e-6;
@@ -1956,11 +1977,11 @@ var Demo = (function () {
         { id: 'total', type: 'amount', label: en ? 'Total amount' : 'المبلغ الكلي', value: plan.total, show: function (v) { return v.mode !== 'variable'; } },
         { id: 'months', type: 'number', label: en ? 'Over how many months' : 'على كام شهر', value: plan.id && hasMonths ? Math.round(plan.total / plan.monthly) : '', ph: en ? 'e.g. 12' : 'مثلاً 12', show: function (v) { return v.mode === 'months'; } },
         { id: 'monthly', type: 'number', label: en ? 'Monthly installment' : 'القسط الشهري', value: plan.monthly, ph: en ? 'In AED' : 'بالدرهم', show: function (v) { return v.mode === 'monthly'; } },
-        { id: 'vmonths', type: 'number', label: en ? 'Over how many months' : 'على كام شهر', value: isVar ? plan.amounts.length : 4, ph: en ? 'e.g. 4' : 'مثلاً 4', help: en ? 'Like Tabby: the total splits over this many months, but each month is a different amount. You can come back and edit any month once you know the real amount.' : 'زي تابي: المبلغ الكلي بيتقسم على كام شهر، بس كل شهر بمبلغ مختلف. تقدر ترجع تعدّل أي شهر بعدين لما تعرف المبلغ الحقيقي.', show: function (v) { return v.mode === 'variable'; } },
+        { id: 'vmonths', type: 'number', label: en ? 'Over how many months' : 'على كام شهر', value: isVar ? plan.amounts.length : 4, ph: en ? 'e.g. 4' : 'مثلاً 4', show: function (v) { return v.mode === 'variable'; } },
       ].concat(vFields).concat([
-        { id: 'first', type: 'date', label: en ? 'First installment date' : 'ميعاد أول قسط', value: plan.first, help: en ? 'The payment day each month will be the same day.' : 'يوم الدفع كل شهر هيبقى نفس اليوم ده.' },
+        { id: 'first', type: 'date', label: en ? 'First installment date' : 'ميعاد أول قسط', value: plan.first },
         { id: 'before', type: 'number', label: en ? 'How much did you already pay before?' : 'دفعت منه كام قبل كده؟', value: plan.before, ph: '0' },
-        { id: 'pkind', type: 'seg', label: en ? 'Type' : 'نوعه', value: plan.kind || 'self', options: en ? [{ v: 'self', l: 'I\'m splitting it' }, { v: 'epp', l: 'Fixed bank installment plan' }, { v: 'others', l: 'Someone else pays it' }] : [{ v: 'self', l: 'أنا مقسّمه' }, { v: 'epp', l: 'تقسيط ثابت من البنك' }, { v: 'others', l: 'بيدفعه حد تاني' }], help: en ? '"I\'m splitting it" means you can pay extra on it. "Someone else pays it" isn\'t counted in your installments.' : '«أنا مقسّمه» يعني تقدر تدفع فيه زيادة. «بيدفعه حد تاني» مش بيتحسب من أقساطك إنت.' },
+        { id: 'pkind', type: 'seg', label: en ? 'Type' : 'نوعه', value: plan.kind || 'self', options: en ? [{ v: 'self', l: 'I\'m splitting it' }, { v: 'epp', l: 'Bank plan' }].concat(plan.kind === 'others' ? [{ v: 'others', l: 'Someone else\'s' }] : []) : [{ v: 'self', l: 'أنا مقسّمه' }, { v: 'epp', l: 'تقسيط البنك' }].concat(plan.kind === 'others' ? [{ v: 'others', l: 'حد تاني' }] : []) },
         { id: 'preview', type: 'html' },
       ]),
       preview: function (v) {
@@ -2008,14 +2029,66 @@ var Demo = (function () {
       onDelete: plan.id ? function () { Store.remove('plans', plan.id); } : null, delLabel: en ? 'Delete installment' : 'حذف القسط',
     });
   }
-  function planPaidOf(id) { return Fin.list(db().tx).filter(function (t) { return t.type === 'planPay' && t.planId === id; }).reduce(function (s, t) { return s + (+t.amount || 0); }, 0); }
+  function planPaidOf(id) { return Fin.planPaid(db(), id); }
+  // مبلغ مختلف كل شهر (Tabby): الإجمالي + كل شهر. الحفظ بيبدأ الحساب من جديد من الأرقام المكتوبة.
+  function flexForm(plan) {
+    var T = Fin.todayDate(), paid = planPaidOf(plan.id), prov = db().providers[plan.providerId] || {}, ds = Fin.dues(plan, paid), s = Fin.schedule(plan, paid, T);
+    var live = L('plans').filter(function (x) { return x.providerId === plan.providerId && !x.archived && !Fin.isOthers(x) && Fin.schedule(x, planPaidOf(x.id), T).state !== 'done'; });
+    var solo = !live.length || (live.length === 1 && live[0].id === plan.id), rev = solo ? Fin.revolving(db(), plan.providerId) : 0;
+    var day = (Fin.parse(plan.first) || T).getDate(), base = ds.length ? Fin.parse(ds[0].date) : Fin.addMonths(T, 1, 1);
+    var key = function (i) { return Fin.iso(Fin.addMonths(base, i, 1)).slice(0, 7); };
+    var by = {}; ds.forEach(function (d) { by[d.date.slice(0, 7)] = d; });
+    var idx = []; for (var i = 0; i < VAR_MAX; i++) idx.push(i);
+    var chips = '<div class="chips">' + [1, 2, 3, 4, 6].map(function (n) { return '<button type="button" data-split="' + n + '">÷ ' + n + '</button>'; }).join('') + '</div>';
+    openForm({
+      title: plan.title, submit: t2('حفظ', 'Save'),
+      fields: [{ id: 'total', type: 'amount', label: t2('الإجمالي عليا', 'Total I owe'), value: Fin.round2(s.remaining + rev) }, { id: 'split', type: 'html', html: chips }]
+        .concat(idx.map(function (i) {
+          var d = by[key(i)];
+          return { id: 'm' + i, type: 'number', label: mLabel(key(i)), value: d && !d.est ? d.amount : '', ph: d && d.est ? '~' + Fin.fmt(d.amount) : '0', show: function (v) { return i < 2 || num(v['m' + (i - 1)]) > 0 || num(v['m' + i]) > 0; } };
+        }))
+        .concat([{ id: 'day', type: 'number', label: t2('يوم الدفع', 'Payment day'), value: day }, { id: 'title', type: 'text', label: t2('الاسم', 'Name'), value: plan.title }]),
+      validate: function (v) {
+        var sum = 0, bad = false; idx.forEach(function (i) { if (String(v['m' + i]).trim()) { var n = num(v['m' + i]); if (!(n >= 0)) bad = true; else sum += n; } });
+        if (bad || !(num(v.total) >= 0)) return t2('اكتب رقم صح.', 'Enter a valid number.');
+        if (Fin.round2(sum - num(v.total)) > 0.004) return t2('الشهور أكتر من الإجمالي بـ ', 'Months exceed the total by ') + Fin.fmt(sum - num(v.total), 2);
+        if (!(num(v.day) >= 1 && num(v.day) <= 31)) return t2('يوم الدفع من 1 لـ 31.', 'Payment day must be 1–31.');
+        return v.title.trim() ? '' : t2('اكتب الاسم.', 'Enter the name.');
+      },
+      onSubmit: function (v) {
+        var a = idx.map(function (i) { return Fin.round2(num(v['m' + i]) || 0); });
+        while (a.length > 1 && !a[a.length - 1]) a.pop();
+        if (a.length === 1 && !a[0]) a[0] = num(v.total);
+        Store.upsert('plans', Object.assign({}, plan, { title: v.title.trim(), total: num(v.total), amounts: a, monthly: undefined, first: Fin.iso(Fin.addMonths(base, 0, Math.round(num(v.day)))), before: Fin.round2(-planPaidOf(plan.id)) }));
+        if (rev) Store.upsert('providers', Object.assign({}, prov, { revBase: Fin.revRaw(db(), prov.id) }));
+        toast(t2('اتعدل ✓', 'Saved ✓'));
+      },
+      onDelete: function () { Store.remove('plans', plan.id); },
+    });
+    $$('#sheetBody [data-split]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var n = +b.dataset.split, t = num($('#f_total').value); if (!(t > 0)) return;
+        var each = Math.floor(t / n * 100) / 100;
+        idx.forEach(function (i) { $('#f_m' + i).value = i < n ? (i ? each : Fin.round2(t - each * (n - 1))) : ''; });
+        refreshForm();
+      });
+    });
+  }
+  function cardEdit(pid) {
+    openForm({
+      title: t2('مشتريات ', 'Purchases ') + db().providers[pid].name, submit: t2('حفظ', 'Save'),
+      fields: [{ id: 'amount', type: 'amount', label: t2('عليا دلوقتي', 'Owed now'), value: Fin.revolving(db(), pid) }],
+      validate: function (v) { return num(v.amount) >= 0 ? '' : need(0); },
+      onSubmit: function (v) { Store.upsert('providers', Object.assign({}, db().providers[pid], { revBase: Fin.round2(Fin.revRaw(db(), pid) - num(v.amount)) })); toast(t2('اتعدل ✓', 'Saved ✓')); },
+    });
+  }
   function payPlan(id) {
     var plan = db().plans[id]; if (!plan) return;
     var en = isEn();
     var s = Fin.schedule(plan, planPaidOf(id), Fin.todayDate());
     var def = s.late ? s.late.amount : s.next ? s.next.amount : s.monthly;
     openForm({
-      title: (en ? 'Paid installment «' : 'دفعت قسط «') + plan.title + '»', submit: en ? 'Record the payment' : 'سجّل الدفعة',
+      title: txt('دفعت') + ' · ' + plan.title, submit: en ? 'Record the payment' : 'سجّل الدفعة',
       fields: [
         { id: 'amount', type: 'amount', label: en ? 'Amount' : 'المبلغ', value: def },
         { id: 'src', type: 'select', label: en ? 'Paid from' : 'دفعت من', options: accOptions((accounts('AED')[0] || {}).id, ['AED'], en ? 'Not from my accounts' : 'مش من حساباتي') },
@@ -2081,7 +2154,7 @@ var Demo = (function () {
         { id: 'cur', type: 'seg', label: en ? 'Currency' : 'العملة', value: a.currency || 'AED', options: a.id ? [{ v: a.currency, l: curl(a.currency) }] : (en ? [{ v: 'AED', l: 'AED' }, { v: 'EGP', l: 'EGP' }, { v: 'GOLD', l: 'Gold (grams)' }] : [{ v: 'AED', l: 'درهم' }, { v: 'EGP', l: 'جنيه' }, { v: 'GOLD', l: 'دهب (جرام)' }]) },
         { id: 'opening', type: 'number', label: a.id ? (en ? 'Opening balance' : 'الرصيد الافتتاحي') : (en ? 'Current balance' : 'الرصيد دلوقتي'), value: a.opening, ph: '0', help: a.id ? (en ? 'This is the balance you started with. To correct the current balance, use "Match balance".' : 'ده الرصيد اللي بدأت بيه. لو عايز تصحح الرصيد الحالي استخدم «طابق الرصيد».') : '' },
         { id: 'karat', type: 'text', label: en ? 'Karat (optional)' : 'العيار (اختياري)', value: a.karat, ph: '21', show: function (v) { return v.cur === 'GOLD'; } },
-        { id: 'isSavings', type: 'seg', label: en ? 'This account is' : 'الحساب ده', value: a.isSavings ? '1' : '0', options: en ? [{ v: '0', l: 'Regular' }, { v: '1', l: 'Savings account' }] : [{ v: '0', l: 'عادي' }, { v: '1', l: 'حساب ادخار' }], help: en ? 'Only accounts you mark "savings account" count toward the total "Savings". Any other account is money you have to spend, just not counted as savings.' : 'بس الحسابات اللي علّمتها «حساب ادخار» بتدخل في إجمالي «الادخار». أي حساب تاني فلوسه معاك تصرفها، بس مش بتتحسب ادخار.' },
+        { id: 'isSavings', type: 'seg', label: en ? 'This account is' : 'الحساب ده', value: a.isSavings ? '1' : '0', options: en ? [{ v: '0', l: 'Regular' }, { v: '1', l: 'Savings account' }] : [{ v: '0', l: 'عادي' }, { v: '1', l: 'حساب ادخار' }] },
       ],
       validate: function (v) { return v.name.trim() ? (isNaN(num(v.opening || '0')) ? (en ? 'The balance must be a number.' : 'الرصيد لازم يبقى رقم.') : '') : (en ? 'Enter the account name.' : 'اكتب اسم الحساب.'); },
       onSubmit: function (v) {
@@ -2156,9 +2229,12 @@ var Demo = (function () {
       },
       onSubmit: function (v) {
         var total = num(v.total);
-        Store.upsert('receivables', Object.assign({}, r, { person: v.person.trim(), phone: v.phone.trim(), providerId: v.prov, total: total, monthly: Fin.round2(v.mode === 'months' ? total / num(v.months) : num(v.monthly)), first: v.first, before: num(v.before) || 0 }));
+        var core = { providerId: v.prov, total: total, monthly: Fin.round2(v.mode === 'months' ? total / num(v.months) : num(v.monthly)), first: v.first };
+        var plan = r.id && Fin.planOfRecv(db(), r);
+        plan = Store.upsert('plans', Object.assign({}, plan || { before: num(v.before) || 0 }, core, { kind: 'others', title: plan ? plan.title : v.person.trim() }));
+        Store.upsert('receivables', Object.assign({}, r, core, { person: v.person.trim(), phone: v.phone.trim(), before: num(v.before) || 0, planId: plan.id }));
       },
-      onDelete: r.id ? function () { Store.remove('receivables', r.id); } : null,
+      onDelete: r.id ? function () { var p = Fin.planOfRecv(db(), r); if (p) Store.remove('plans', p.id); Store.remove('receivables', r.id); } : null,
     });
   }
   function recvPay(id) {
@@ -2167,14 +2243,19 @@ var Demo = (function () {
     var paid = L('tx').filter(function (t) { return t.type === 'recv' && t.receivableId === id; }).reduce(function (s, t) { return s + (+t.amount || 0); }, 0);
     var s = Fin.schedule(r, paid, Fin.todayDate());
     openForm({
-      title: (en ? 'Received from ' : 'استلمت من ') + r.person, submit: en ? 'Record' : 'سجّل',
+      title: r.person, submit: en ? 'Received & paid' : 'استلمت ودفعت',
       fields: [
         { id: 'amount', type: 'amount', label: en ? 'Amount' : 'المبلغ', value: s.late ? s.late.amount : s.next ? s.next.amount : r.monthly },
-        { id: 'src', type: 'select', label: en ? 'Landed in' : 'دخل على', options: accOptions((accounts('AED')[0] || {}).id, ['AED'], en ? 'Not to my accounts (paid the card directly)' : 'مش على حساباتي (دفع للكارت مباشرة)') },
+        { id: 'src', type: 'select', label: en ? 'Through' : 'على حساب', options: accOptions((accounts('AED')[0] || {}).id, ['AED'], en ? 'Not my accounts' : 'مش من حساباتي') },
         { id: 'date', type: 'date', label: en ? 'Date' : 'التاريخ' },
       ],
       validate: function (v) { return need(num(v.amount)); },
-      onSubmit: function (v) { Store.upsert('tx', { type: 'recv', receivableId: id, amount: num(v.amount), accountId: v.src, date: v.date }); toast(en ? 'Recorded ✓' : 'اتسجل ✓'); },
+      onSubmit: function (v) {
+        var plan = Fin.planOfRecv(db(), r), a = Store.uid(), b = Store.uid(), base = { amount: num(v.amount), accountId: v.src, date: v.date, createdAt: today() };
+        Store.upsert('tx', Object.assign({ id: a, type: 'recv', receivableId: id, pair: plan ? b : undefined }, base));
+        if (plan) Store.upsert('tx', Object.assign({ id: b, type: 'planPay', planId: plan.id, pair: a }, base));
+        toast(en ? 'Recorded ✓' : 'اتسجل ✓');
+      },
     });
   }
 
@@ -2207,22 +2288,35 @@ var Demo = (function () {
     var s = Store.status(), en = isEn();
     var html = '<ul class="setl">' +
       '<li><button data-act="sync-now"><b>' + (en ? 'Sync now' : 'زامن دلوقتي') + '</b><small>' + (s.demo ? (en ? 'Demo version (no server)' : 'نسخة تجريبية (مفيش سيرفر)') : s.lastSync ? (en ? 'Last synced ' : 'آخر مزامنة ') + new Date(s.lastSync).toLocaleTimeString(en ? 'en-US' : 'ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) : (en ? 'Not yet' : 'لسه')) + '</small></button></li>' +
+      '<li><button data-act="fixed"><b>' + (en ? 'Fixed every month' : 'الثابت كل شهر') + '</b></button></li>' +
+      '<li><button data-act="ask-pin"><b>' + (en ? 'Ask for PIN on open' : 'رقم سري عند الفتح') + '</b><small>' + (askPin() ? (en ? 'On' : 'شغال') : (en ? 'Off' : 'مقفول')) + '</small></button></li>' +
       '<li><button data-act="change-pin"><b>' + (en ? 'Change PIN' : 'تغيير الرقم السري') + '</b></button></li>' +
       '<li><button data-act="ai-settings"><b>' + (en ? 'Advisor (Gemini)' : 'المستشار (Gemini)') + '</b><small>' + (en ? 'Connect or change the key' : 'ربط أو تغيير المفتاح') + '</small></button></li>' +
       '<li><button data-act="export"><b>' + (en ? 'Download a backup' : 'تنزيل نسخة احتياطية') + '</b><small>' + (en ? 'A file with all your data' : 'ملف فيه كل بياناتك') + '</small></button></li>' +
       '<li><label class="filebtn"><b>' + (en ? 'Import data' : 'استيراد بيانات') + '</b><small>' + (en ? 'From a backup or a file prepared for you' : 'من نسخة احتياطية أو ملف جهزتهولك') + '</small><input type="file" id="importFile" accept="application/json,.json"></label></li>' +
-      '<li><button data-act="lock"><b>' + (en ? 'Lock the app' : 'قفل التطبيق') + '</b></button></li>' +
       '<li><button data-act="forget" class="danger-t"><b>' + (en ? 'Remove data from this device' : 'شيل البيانات من الجهاز ده') + '</b><small>' + (en ? 'Stays saved on your Google account' : 'بتفضل محفوظة على أكونت جوجل') + '</small></button></li></ul>';
     openSheet(en ? 'Settings' : 'الإعدادات', html, function (body) {
       $('#importFile', body).addEventListener('change', function (e) {
         var f = e.target.files[0]; if (!f) return;
         var rd = new FileReader();
         rd.onload = function () {
-          try { var o = JSON.parse(rd.result), n = o && o.app === 'hesabaty-setup' ? importSetup(o) : Store.importData(o); closeSheet(); render(); toast(en ? n + ' items imported ✓' : 'اتستورد ' + n + ' عنصر ✓'); }
+          try { var o = JSON.parse(rd.result); if (o && o.app === 'hesabaty-update') { updateView(o); return; } var n = o && o.app === 'hesabaty-setup' ? importSetup(o) : Store.importData(o); closeSheet(); render(); toast(en ? n + ' items imported ✓' : 'اتستورد ' + n + ' عنصر ✓'); }
           catch (err) { toast(en ? 'This file isn\'t valid.' : 'الملف ده مش مظبوط.'); }
         };
         rd.readAsText(f);
       });
+    });
+  }
+  // معاينة قبل/بعد، ومفيش حاجة بتتغير غير بعد «طبّق»
+  function updateView(o) {
+    var ops;
+    try { ops = Fin.buildUpdate(db(), o, today()); }
+    catch (e) { toast(e.message === 'applied' ? t2('الملف ده اتطبق قبل كده.', 'Already applied.') : e.message.indexOf('match:') === 0 ? t2('مش لاقي: ', 'Not found: ') + e.message.slice(6) : t2('الملف ده مش مظبوط.', 'This file isn\'t valid.')); return; }
+    var next = JSON.parse(JSON.stringify(db())); ops.forEach(function (x) { next[x.c][x.d.id] = x.d; });
+    var A = Fin.debts(db(), today()), B = Fin.debts(next, today());
+    var row = function (n, a, b) { return '<li><b>' + esc(n) + '</b><span class="num muted">' + Fin.fmt(a, 2) + '</span><span>' + t2('←', '→') + '</span><b class="num">' + Fin.fmt(b, 2) + '</b></li>'; };
+    openSheet(t2('تحديث الأرقام', 'Update numbers'), '<ul class="plainl upd">' + B.providers.map(function (p, i) { return row(p.provider.name, A.providers[i].remaining, p.remaining); }).join('') + row(t2('الإجمالي', 'Total'), A.sum.remaining, B.sum.remaining) + '</ul><button class="btn" id="applyUpd">' + t2('طبّق', 'Apply') + '</button>', function (body) {
+      $('#applyUpd', body).addEventListener('click', function () { ops.forEach(function (x) { Store.upsert(x.c, x.d); }); closeSheet(); ui.tab = 'debts'; render(); toast(t2('اتحدّث ✓', 'Updated ✓')); });
     });
   }
   function changePinForm() {
@@ -2283,10 +2377,10 @@ var Demo = (function () {
     L2.push('النهارده: ' + T);
     L2.push('الدخل الشهري: ' + (a.income || 'مش متسجل') + ' درهم. مصاريف ثابتة: ' + (fc.fixed.map(function (x) { return x.name + ' ' + x.amount; }).join('، ') || 'مفيش'));
     L2.push('الادخار: ' + S.accounts.map(function (x) { return x.acc.name + ' ' + f2(x.balance) + ' ' + curl(x.acc.currency); }).join('، ') + ' | الإجمالي: ' + S.AED + ' درهم، ' + S.EGP + ' جنيه، ' + S.GOLD + ' جرام دهب.');
-    L2.push('اللي عليه للبنوك (الإجمالي ' + D.sum.remaining + ' درهم، منه ' + D.sum.fromOthers + ' على ناس تانية):');
+    L2.push('اللي عليه هو للبنوك (الإجمالي ' + D.sum.remaining + ' درهم، من غير فلوس الناس):');
     D.providers.forEach(function (p) {
       if (!p.remaining && !p.plans.length) return;
-      L2.push('- ' + p.provider.name + ': باقي ' + p.remaining + (p.fromOthers ? ' (منه ' + p.fromOthers + ' على ناس تانية، عليه هو ' + p.mine + ')' : '') + (p.revolving ? '، منه مشتريات على الكارت ' + p.revolving : ''));
+      L2.push('- ' + p.provider.name + ': باقي ' + p.remaining + (p.revolving ? '، منه مشتريات على الكارت ' + p.revolving : ''));
       p.plans.forEach(function (x) {
         var k = { self: 'هو مقسّمه ويقدر يدفع زيادة', epp: 'تقسيط ثابت من البنك', others: 'بيدفعه شخص تاني' }[x.plan.kind || 'self'];
         L2.push('  • «' + x.plan.title + '» [' + k + ']: الكلي ' + x.s.total + '، اتدفع ' + x.s.paid + '، باقي ' + x.s.remaining + '، القسط ' + x.s.monthly +
@@ -2297,7 +2391,7 @@ var Demo = (function () {
       L2.push('ناس عليهم فلوس ليه (من كروته):');
       R.items.forEach(function (x) { L2.push('- ' + x.rec.person + ' (على ' + (x.provider ? x.provider.name : '') + '): الكلي ' + x.s.total + '، دفع ' + x.s.paid + '، باقي ' + x.s.remaining + '، ' + x.s.monthly + ' كل شهر' + (x.s.late ? '، متأخر ' + x.s.late.amount : '') + '، هيخلص ' + x.s.end.slice(0, 7)); });
     }
-    L2.push('جدول الشهور (أقساطه بعد خصم اللي الناس بتدفعه + الثابت = الإجمالي):');
+    L2.push('جدول الشهور (أقساطه + الثابت = الإجمالي):');
     fc.months.forEach(function (m) { if (m.items.length) L2.push(m.key + ': ' + m.mine + ' + ' + m.fixed + ' = ' + m.total); });
     var lastM = fc.months.filter(function (m) { return m.out > 0; }).pop();
     if (lastM) L2.push('آخر شهر فيه أقساط: ' + lastM.key + '.');
@@ -2496,7 +2590,6 @@ var Demo = (function () {
     if (t.dataset.toggle) { ui.open[t.dataset.toggle] = t.getAttribute('aria-expanded') !== 'true'; render(); return; }
     switch (act) {
       case 'add': newTx('expense'); break;
-      case 'ag-all': ui.agAll = !ui.agAll; render(); break;
       case 'fixed': fixedView(); break;
       case 'new-fixed': fixedForm(); break;
       case 'income': (function () { var f = L('fixed').filter(function (x) { return x.kind === 'income' && !x.archived; })[0]; fixedForm(f, 'income'); })(); break;
@@ -2519,6 +2612,8 @@ var Demo = (function () {
       case 'edit-plan': planForm(null, db().plans[id]); break;
       case 'new-plan': planForm(id); break;
       case 'card-pay': cardPay(id); break;
+      case 'card-edit': cardEdit(id); break;
+      case 'ask-pin': lsSetA('hs_ask', askPin() ? '0' : '1'); Store.remember(!askPin()); $('#lockBtn').hidden = !askPin(); settingsView(); break;
       case 'new-provider': providerForm(); break;
       case 'edit-provider': providerForm(db().providers[id]); break;
       case 'account': accountView(id); break;
@@ -2550,7 +2645,7 @@ var Demo = (function () {
   Store.on(function (what) { if (what === 'sync') drawSync(); else if (what === 'data') { if ($('#sheet').hidden) render(); } else if (what === 'pin_changed') { Store.forget(); showLock('login', isEn() ? 'The PIN was changed from another device. Enter the new one.' : 'الرقم السري اتغير من جهاز تاني. ادخل الجديد.'); } });
   // قفل تلقائي بعد دقيقتين في الخلفية
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { lockTimer = setTimeout(function () { if (!$('#app').hidden) lockNow(); }, 120000); }
+    if (document.hidden) { if (askPin()) lockTimer = setTimeout(function () { if (!$('#app').hidden) lockNow(); }, 120000); }
     else { clearTimeout(lockTimer); if (!$('#app').hidden) Store.sync(); }
   });
   window.addEventListener('online', function () { if (!$('#app').hidden) Store.flush(); });
@@ -2564,7 +2659,11 @@ var Demo = (function () {
   }).join('');
   applyLockLang();
   if (!window.crypto || !crypto.subtle) { $('#lockErr').textContent = isEn() ? 'This browser doesn\'t support encryption. Open the app in Safari or Chrome.' : 'المتصفح ده مش بيدعم التشفير. افتح التطبيق من Safari أو Chrome.'; return; }
-  Store.init({ api: API, demoData: Demo.data }).then(function (mode) { showLock(mode); })
+  Store.init({ api: API, demoData: Demo.data }).then(function (mode) {
+    var pin = mode === 'unlock' && !askPin() && Store.autoPin();
+    if (!pin) return showLock(mode);
+    return Store.unlock(pin).then(enterApp, function () { showLock(mode); });
+  })
     .catch(function (e) {
       showLock('unlock'); $('#keypad').hidden = true; $('#lockTitle').textContent = isEn() ? 'Can\'t reach the server' : 'مش قادر أوصل للسيرفر';
       $('#lockHint').innerHTML = esc(errText(e)) + '<br><button class="btn soft" type="button" onclick="location.reload()">' + (isEn() ? 'Try again' : 'حاول تاني') + '</button>';
